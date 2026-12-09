@@ -27,6 +27,20 @@ RUN [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::Sec
 RUN choco install -y choco-cleaner
 
 # ---------------------------------------------------------------
+# 步骤 1.5：Edge WebView2（规避 microsoft/Windows-Containers#665）
+# VS 安装器自带的 WebView2 131 会触发 Edge 更新器在后台升级；若升级下载进行中该 RUN 结束，
+# 保存该层会失败：hcsshim::ImportLayer failed in Win32: The system cannot find the path specified. (0x3)
+# 先装好当前版 WebView2，VS 安装器检测到已存在更新版本便不再安装自带的旧版本，后台升级也不会发生。
+# ---------------------------------------------------------------
+RUN $ErrorActionPreference = 'Stop'; `
+    $ProgressPreference = 'SilentlyContinue'; `
+    $installer = Join-Path $env:TEMP 'MicrosoftEdgeWebview2Setup.exe'; `
+    Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer -UseBasicParsing; `
+    $p = Start-Process -FilePath $installer -ArgumentList '/silent', '/install' -Wait -PassThru; `
+    Remove-Item $installer -Force; `
+    if ($p.ExitCode -ne 0) { throw "WebView2 installer exited with $($p.ExitCode)" }
+
+# ---------------------------------------------------------------
 # 步骤 2：buildtools（对应 amitie10g/visualstudio-build-tools-docker）
 # 安装 VS Build Tools，并生成开发者命令行入口脚本
 # ---------------------------------------------------------------
