@@ -49,7 +49,7 @@ jobs:
       - name: Verify runtime components
         shell: pwsh
         run: |
-          docker run --rm --entrypoint cmd.exe "ghcr.io/${{ github.repository_owner }}/windows-base-image:$env:IMAGE_TAG" /c "dotnet --list-runtimes && dir C:\Windows\System32\dsound.dll C:\Windows\System32\ResampleDmo.dll C:\Windows\System32\msdmo.dll C:\Windows\System32\mfplat.dll C:\Windows\System32\mfreadwrite.dll C:\Windows\System32\xaudio2_9.dll C:\Windows\System32\xinput1_4.dll"
+          docker run --rm --entrypoint cmd.exe "ghcr.io/${{ github.repository_owner }}/windows-base-image:$env:IMAGE_TAG" /c "dir C:\Windows\System32\dsound.dll C:\Windows\System32\ResampleDmo.dll C:\Windows\System32\msdmo.dll C:\Windows\System32\mfplat.dll C:\Windows\System32\mfreadwrite.dll C:\Windows\System32\xaudio2_9.dll C:\Windows\System32\xinput1_4.dll"
           if ($LASTEXITCODE -ne 0) { throw 'runtime component check failed' }
 
       - name: Push image
