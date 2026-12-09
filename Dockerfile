@@ -33,23 +33,25 @@ RUN choco install -y choco-cleaner
 # 先装好当前版 WebView2，VS 安装器检测到已存在更新版本便不再安装自带的旧版本，后台升级也不会发生。
 # 安装器会把本体装进 Program Files (x86)，同时在 TEMP 与 EdgeUpdate\Download 留下安装包缓存，
 # 使该层达到 2.85GB（远大于运行时本体）；因此在同一 RUN 内清理这些缓存，并打印清理前体积便于核对。
+# 注意：powershell SHELL 下 RUN 里的双引号会在拼命令行时被吞掉（写成 \" 或用单引号才安全）。
 # ---------------------------------------------------------------
 RUN $ErrorActionPreference = 'Stop'; `
     $ProgressPreference = 'SilentlyContinue'; `
     $installer = Join-Path $env:TEMP 'MicrosoftEdgeWebview2Setup.exe'; `
     Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer -UseBasicParsing; `
     $p = Start-Process -FilePath $installer -ArgumentList '/silent', '/install' -Wait -PassThru; `
-    if ($p.ExitCode -ne 0) { throw "WebView2 installer exited with $($p.ExitCode)" }; `
-    $dirs = @($env:TEMP, 'C:\Windows\Temp', "$env:ProgramData\Microsoft\EdgeUpdate\Download", 'C:\Program Files (x86)\Microsoft\EdgeWebView'); `
+    if ($p.ExitCode -ne 0) { throw ('WebView2 installer exited with ' + $p.ExitCode) }; `
+    $edgeUpdateDownload = Join-Path $env:ProgramData 'Microsoft\EdgeUpdate\Download'; `
+    $dirs = @($env:TEMP, 'C:\Windows\Temp', $edgeUpdateDownload, 'C:\Program Files (x86)\Microsoft\EdgeWebView'); `
     foreach ($dir in $dirs) { `
         if (Test-Path $dir) { `
             $sum = (Get-ChildItem $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum; `
-            Write-Host ("SIZE before cleanup: {0} = {1:N1} MB" -f $dir, ($sum / 1MB)) `
+            Write-Host ('SIZE before cleanup: {0} = {1:N1} MB' -f $dir, ($sum / 1MB)) `
         } `
     }; `
     Get-ChildItem $env:TEMP -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; `
     Get-ChildItem 'C:\Windows\Temp' -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue; `
-    Get-ChildItem "$env:ProgramData\Microsoft\EdgeUpdate\Download" -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem $edgeUpdateDownload -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
 
 # ---------------------------------------------------------------
 # 步骤 2：buildtools（对应 amitie10g/visualstudio-build-tools-docker）
