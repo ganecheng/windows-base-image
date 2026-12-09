@@ -1,63 +1,79 @@
-name: Docker Image CI
+name: windows-base-image
 
 on:
   workflow_dispatch:
 
 env:
-  SWR_REGISTRY: swr.ap-southeast-3.myhuaweicloud.com
-  SWR_NAMESPACE: gsc-hub
+  HUAWEICLOUD_IAM_AK: "${{ secrets.HUAWEICLOUD_IAM_AK }}"
+  HUAWEICLOUD_IAM_SK: "${{ secrets.HUAWEICLOUD_IAM_SK }}"
 
 jobs:
-  build:
-    name: Build and push image
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      packages: write
+  main_job:
+    runs-on: ubuntu-26.04
+    env:
+      TZ: Asia/Shanghai
+    outputs:
+      current_datetime: ${{ steps.global_env.outputs.current_datetime }}
+      current_user: ${{ github.repository_owner }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      # 按 Asia/Shanghai 时间生成时间戳，不依赖 runner 的系统时区，与其他 gsc-hub 镜像的 tag 保持一致
-      - name: Generate image tag
-        shell: pwsh
+      - name: 生成全局环境变量
+        id: global_env
         run: |
-          $datetime = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyyMMdd_HHmmss')
-          "IMAGE_TAG=${datetime}-x86_64" >> $env:GITHUB_ENV
+          set -exuo pipefail
+          echo "current_datetime=$(date +'%Y%m%d_%H%M%S')" >> $GITHUB_OUTPUT
 
-      - name: Login to GHCR
-        uses: docker/login-action@v3
+  windows_container_image_build:
+    runs-on: windows-2025
+    needs: main_job
+    timeout-minutes: 240
+    env:
+      TZ: Asia/Shanghai
+      current_datetime: ${{ needs.main_job.outputs.current_datetime }}
+      current_user: ${{ needs.main_job.outputs.current_user }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v7
+
+      - name: 安装配置 Docker
+        uses: docker/setup-docker-action@v5
+        with:
+          version: 'v28.5.2'
+          runtime-basedir: 'D:\setup-docker-action'
+
+      - name: 查看系统信息
+        shell: bash
+        run: |
+          set -exuo pipefail
+          pwd; id; uname -a; docker info; docker images; df -h
+
+      - name: 登录 GHCR
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Login to SWR
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.SWR_REGISTRY }}
-          username: ap-southeast-3@${{ secrets.HUAWEICLOUD_IAM_AK }}
-          password: ${{ secrets.HUAWEICLOUD_IAM_SK }}
+      - name: 登录 SWR
+        shell: bash
+        run: docker login -u "ap-southeast-3@${HUAWEICLOUD_IAM_AK}" -p "${HUAWEICLOUD_IAM_SK}" swr.ap-southeast-3.myhuaweicloud.com
 
-      - name: Build image
-        shell: pwsh
+      - name: 构建容器镜像
+        shell: bash
         run: |
-          Get-PSDrive C | ForEach-Object { 'free on C: {0:N1} GB' -f ($_.Free / 1GB) }
-          $image = "windows-base-image:$env:IMAGE_TAG"
-          docker build --tag "ghcr.io/${{ github.repository_owner }}/$image" --tag "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$image" .
-          if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
+          set -exuo pipefail
 
-      - name: Verify runtime components
-        shell: pwsh
-        run: |
-          docker run --rm --entrypoint cmd.exe "ghcr.io/${{ github.repository_owner }}/windows-base-image:$env:IMAGE_TAG" /c "dir C:\Windows\System32\dsound.dll C:\Windows\System32\ResampleDmo.dll C:\Windows\System32\msdmo.dll C:\Windows\System32\mfplat.dll C:\Windows\System32\mfreadwrite.dll C:\Windows\System32\xaudio2_9.dll C:\Windows\System32\xinput1_4.dll"
-          if ($LASTEXITCODE -ne 0) { throw 'runtime component check failed' }
+          swr_image_url="swr.ap-southeast-3.myhuaweicloud.com/gsc-hub/windows-base-image:${current_datetime}-x86_64"
+          ghcr_image_url="ghcr.io/${current_user}/windows-base-image:${current_datetime}-x86_64"
 
-      - name: Push image
-        shell: pwsh
-        run: |
-          $tagged = "windows-base-image:$env:IMAGE_TAG"
-          foreach ($ref in @("ghcr.io/${{ github.repository_owner }}/$tagged", "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$tagged")) {
-            docker push $ref
-            if ($LASTEXITCODE -ne 0) { throw "docker push failed: $ref" }
-          }
+          docker build -f Dockerfile --no-cache -t "${swr_image_url}" .
+          docker tag "${swr_image_url}" "${ghcr_image_url}"
+
+          docker images
+          docker history "${swr_image_url}"
+          pwd
+          df -h
+
+          MSYS_NO_PATHCONV=1 docker run --rm --entrypoint cmd.exe "${ghcr_image_url}" /c "dir C:\Windows\System32\dsound.dll C:\Windows\System32\ResampleDmo.dll C:\Windows\System32\msdmo.dll C:\Windows\System32\mfplat.dll C:\Windows\System32\mfreadwrite.dll C:\Windows\System32\xaudio2_9.dll C:\Windows\System32\xinput1_4.dll"
+
+          docker push "${swr_image_url}"
+          docker push "${ghcr_image_url}"
