@@ -1,0 +1,54 @@
+# escape=`
+# 合并自 amitie10g 的三个仓库（https://github.com/amitie10g），按上游顺序在同一阶段内依次执行：
+#   chocolatey-docker               -> 步骤 1：chocolatey
+#   visualstudio-build-tools-docker -> 步骤 2：buildtools
+#   visualstudio-workload-docker    -> 步骤 3：workload
+#
+# 产物：amitie10g/windows-base-image:ltsc2025
+
+ARG WIN_VER=ltsc2025
+
+# 用 windows/server（完整 API 集）而非 servercore：UE5 需要 Media Foundation /
+# DirectX 媒体运行库（mfplat、dsound、xaudio2_9、xinput1_4 等），Server Core 不含。
+FROM mcr.microsoft.com/windows/server:${WIN_VER}
+
+ARG VS_VER=2022
+ARG WORKLOAD=vctools
+SHELL ["powershell", "-Command"]
+
+# ---------------------------------------------------------------
+# 步骤 1：chocolatey（对应 amitie10g/chocolatey-docker）
+# 安装 Chocolatey 与 choco-cleaner
+# ---------------------------------------------------------------
+RUN [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; `
+    iex ((New-Object System.Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1')); `
+    Import-Module $env:ChocolateyInstall\helpers\chocolateyProfile.psm1
+
+RUN choco install -y choco-cleaner
+
+# windows/server 镜像不含 .NET 9 运行时，补回原 dotnet/runtime 底座的能力
+ENV DOTNET_RUNNING_IN_CONTAINER=true
+RUN choco install -y dotnet-9.0-runtime; `
+    $dotnetPath = 'C:\Program Files\dotnet'; `
+    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine'); `
+    if ($machinePath -notlike "*$dotnetPath*") { `
+        [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $dotnetPath), 'Machine') `
+    }
+
+# ---------------------------------------------------------------
+# 步骤 2：buildtools（对应 amitie10g/visualstudio-build-tools-docker）
+# 安装 VS Build Tools，并生成开发者命令行入口脚本
+# ---------------------------------------------------------------
+RUN choco install -y --execution-timeout=20000 visualstudio${env:VS_VER}buildtools; choco-cleaner
+
+WORKDIR C:\Users\ContainerUser
+# 生成 dev_prompt.bat：先调用 VsDevCmd.bat 初始化编译环境，再启动 PowerShell
+RUN Set-Content -Path dev_prompt.bat -value "\"@call \"\"C:\Program Files (x86)\Microsoft Visual Studio\${env:VS_VER}\BuildTools\Common7\Tools\VsDevCmd.bat\"\" && powershell.exe -NoLogo -ExecutionPolicy Bypass\""
+
+ENTRYPOINT ["cmd.exe", "/c", "C:\\Users\\ContainerUser\\dev_prompt.bat"]
+
+# ---------------------------------------------------------------
+# 步骤 3：workload（对应 amitie10g/visualstudio-workload-docker）
+# 在 Build Tools 之上安装指定 workload
+# ---------------------------------------------------------------
+RUN choco install --execution-timeout=20000 -y visualstudio${env:VS_VER}-workload-${env:WORKLOAD}; choco-cleaner
