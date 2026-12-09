@@ -26,6 +26,9 @@ jobs:
     runs-on: windows-2025
     needs: main_job
     timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
     env:
       TZ: Asia/Shanghai
       current_datetime: ${{ needs.main_job.outputs.current_datetime }}
