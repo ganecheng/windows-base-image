@@ -26,15 +26,6 @@ RUN [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::Sec
 
 RUN choco install -y choco-cleaner
 
-# windows/server 镜像不含 .NET 9 运行时，补回原 dotnet/runtime 底座的能力
-ENV DOTNET_RUNNING_IN_CONTAINER=true
-RUN choco install -y dotnet-9.0-runtime; `
-    $dotnetPath = 'C:\Program Files\dotnet'; `
-    $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine'); `
-    if ($machinePath -notlike "*$dotnetPath*") { `
-        [Environment]::SetEnvironmentVariable('Path', ($machinePath.TrimEnd(';') + ';' + $dotnetPath), 'Machine') `
-    }
-
 # ---------------------------------------------------------------
 # 步骤 2：buildtools（对应 amitie10g/visualstudio-build-tools-docker）
 # 安装 VS Build Tools，并生成开发者命令行入口脚本
