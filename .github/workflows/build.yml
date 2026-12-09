@@ -42,6 +42,7 @@ jobs:
       - name: Build image
         shell: pwsh
         run: |
+          Get-PSDrive C | ForEach-Object { 'free on C: {0:N1} GB' -f ($_.Free / 1GB) }
           $image = "windows-base-image:$env:IMAGE_TAG"
           docker build --tag "ghcr.io/${{ github.repository_owner }}/$image" --tag "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$image" .
           if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
