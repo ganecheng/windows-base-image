@@ -31,13 +31,14 @@ RUN choco install -y choco-cleaner
 # VS 安装器自带的 WebView2 131 会触发 Edge 更新器在后台升级；若升级下载进行中该 RUN 结束，
 # 保存该层会失败：hcsshim::ImportLayer failed in Win32: The system cannot find the path specified. (0x3)
 # 先装好当前版 WebView2，VS 安装器检测到已存在更新版本便不再安装自带的旧版本，后台升级也不会发生。
-# 安装器会把本体装进 Program Files (x86)，同时在 TEMP 与 EdgeUpdate 目录留下安装包缓存，
-# 使该层达到 2.85GB（远大于实测 1.15GB 的运行时本体）；因此安装后在同一 RUN 内清理并打印各目录体积。
+# 安装器会把本体装进 Program Files (x86)，同时在 TEMP 与 EdgeUpdate 目录留下安装包缓存。
+# 实测该层 2.85GB 中只有 1.73GB 能对上：运行时 1.15GB + EdgeUpdate 0.56GB + TEMP 0.02GB；
+# 因此补测 Edge/EdgeCore 是否被顺带安装，并在同一 RUN 内删除 EdgeUpdate 缓存验证层是否随之变小。
 # 注意：powershell SHELL 下 RUN 里的双引号会在拼命令行时被吞掉（写成 \" 或用单引号才安全）。
 # ---------------------------------------------------------------
 RUN $ErrorActionPreference = 'Stop'; `
     $ProgressPreference = 'SilentlyContinue'; `
-    $watch = @('C:\Windows\Installer', 'C:\ProgramData\Microsoft\EdgeUpdate', 'C:\Program Files (x86)\Microsoft\EdgeUpdate'); `
+    $watch = @('C:\Windows\Installer', 'C:\ProgramData\Microsoft\EdgeUpdate', 'C:\Program Files (x86)\Microsoft\EdgeUpdate', 'C:\Program Files (x86)\Microsoft\Edge', 'C:\Program Files (x86)\Microsoft\EdgeCore'); `
     $before = @{}; `
     foreach ($dir in $watch) { `
         if (Test-Path $dir) { `
@@ -69,7 +70,11 @@ RUN $ErrorActionPreference = 'Stop'; `
         } `
     }; `
     $edgeUpdateDownload = Join-Path $env:ProgramData 'Microsoft\EdgeUpdate\Download'; `
-    foreach ($dir in @($env:TEMP, 'C:\Windows\Temp', $edgeUpdateDownload)) { `
+    foreach ($svc in @('edgeupdate', 'edgeupdatem')) { `
+        try { Stop-Service -Name $svc -Force -ErrorAction SilentlyContinue } catch { } `
+    }; `
+    $cleanup = @($env:TEMP, 'C:\Windows\Temp', $edgeUpdateDownload, 'C:\Program Files (x86)\Microsoft\EdgeUpdate', 'C:\ProgramData\Microsoft\EdgeUpdate'); `
+    foreach ($dir in $cleanup) { `
         if (Test-Path $dir) { `
             try { `
                 Get-ChildItem $dir -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue `
