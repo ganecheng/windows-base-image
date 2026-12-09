@@ -43,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           $image = "windows-base-image:$env:IMAGE_TAG"
-          docker build --isolation=hyperv --tag "ghcr.io/${{ github.repository_owner }}/$image" --tag "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$image" .
+          docker build --tag "ghcr.io/${{ github.repository_owner }}/$image" --tag "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$image" .
           if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
 
       - name: Verify runtime components
