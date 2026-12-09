@@ -1,0 +1,62 @@
+name: Docker Image CI
+
+on:
+  workflow_dispatch:
+
+env:
+  SWR_REGISTRY: swr.ap-southeast-3.myhuaweicloud.com
+  SWR_NAMESPACE: gsc-hub
+
+jobs:
+  build:
+    name: Build and push image
+    runs-on: windows-2025
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 按 Asia/Shanghai 时间生成时间戳，不依赖 runner 的系统时区，与其他 gsc-hub 镜像的 tag 保持一致
+      - name: Generate image tag
+        shell: pwsh
+        run: |
+          $datetime = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyyMMdd_HHmmss')
+          "IMAGE_TAG=${datetime}-x86_64" >> $env:GITHUB_ENV
+
+      - name: Login to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Login to SWR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.SWR_REGISTRY }}
+          username: ap-southeast-3@${{ secrets.HUAWEICLOUD_IAM_AK }}
+          password: ${{ secrets.HUAWEICLOUD_IAM_SK }}
+
+      - name: Build image
+        shell: pwsh
+        run: |
+          $image = "windows-base-image:$env:IMAGE_TAG"
+          docker build --isolation=hyperv --tag "ghcr.io/${{ github.repository_owner }}/$image" --tag "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$image" .
+          if ($LASTEXITCODE -ne 0) { throw 'docker build failed' }
+
+      - name: Verify runtime components
+        shell: pwsh
+        run: |
+          docker run --rm --entrypoint cmd.exe "ghcr.io/${{ github.repository_owner }}/windows-base-image:$env:IMAGE_TAG" /c "dotnet --list-runtimes && dir C:\Windows\System32\dsound.dll C:\Windows\System32\ResampleDmo.dll C:\Windows\System32\msdmo.dll C:\Windows\System32\mfplat.dll C:\Windows\System32\mfreadwrite.dll C:\Windows\System32\xaudio2_9.dll C:\Windows\System32\xinput1_4.dll"
+          if ($LASTEXITCODE -ne 0) { throw 'runtime component check failed' }
+
+      - name: Push image
+        shell: pwsh
+        run: |
+          $tagged = "windows-base-image:$env:IMAGE_TAG"
+          foreach ($ref in @("ghcr.io/${{ github.repository_owner }}/$tagged", "${env:SWR_REGISTRY}/${env:SWR_NAMESPACE}/$tagged")) {
+            docker push $ref
+            if ($LASTEXITCODE -ne 0) { throw "docker push failed: $ref" }
+          }
